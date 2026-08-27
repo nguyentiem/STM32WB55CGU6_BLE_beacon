@@ -32,6 +32,7 @@
 #include "shci.h"
 #include "stm32_lpm.h"
 #include "otp.h"
+#include "log.h"
 
 #include "eddystone_beacon.h"
 #include "eddystone_uid_service.h"
@@ -200,6 +201,7 @@ void APP_BLE_Init(void)
   else
   {
     APP_DBG_MSG("  Success: SHCI_C2_BLE_Init command\n\r");
+    log_println("CPU2 BLE stack ready");
   }
 
   /**
@@ -226,21 +228,25 @@ void APP_BLE_Init(void)
    */
   if (CFG_BEACON_TYPE & CFG_EDDYSTONE_UID_BEACON_TYPE)
   {
+    log_println("Advertising: Eddystone UID");
     APP_DBG_MSG("Eddystone UID beacon advertise\n\r");
     EddystoneUID_Process();
   }
   else if (CFG_BEACON_TYPE & CFG_EDDYSTONE_URL_BEACON_TYPE)
   {
+    log_println("Advertising: Eddystone URL");
     APP_DBG_MSG("Eddystone URL beacon advertise\n\r");
     EddystoneURL_Process();
   }
   else if (CFG_BEACON_TYPE & CFG_EDDYSTONE_TLM_BEACON_TYPE)
   {
+    log_println("Advertising: Eddystone TLM");
     APP_DBG_MSG("Eddystone TLM beacon advertise\n\r");
     EddystoneTLM_Process();
   }
   else if (CFG_BEACON_TYPE & CFG_IBEACON)
   {
+    log_println("Advertising: iBeacon");
     APP_DBG_MSG("Ibeacon advertise\n\r");
     IBeacon_Process();
   }
@@ -407,6 +413,9 @@ static void Ble_Hci_Gap_Gatt_Init(void)
   {
     APP_DBG_MSG("  Success: aci_hal_write_config_data command - CONFIG_DATA_PUBLIC_ADDRESS_OFFSET\n");
     APP_DBG_MSG("  Public Bluetooth Address: %02x:%02x:%02x:%02x:%02x:%02x\n",p_bd_addr[5],p_bd_addr[4],p_bd_addr[3],p_bd_addr[2],p_bd_addr[1],p_bd_addr[0]);
+    log_print("BLE MAC: ");
+    log_print_ble_address(p_bd_addr);
+    log_println("");
   }
 
   /**

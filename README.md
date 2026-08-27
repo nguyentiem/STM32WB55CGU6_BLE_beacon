@@ -114,6 +114,82 @@ Sau mỗi thay đổi, build lại:
 cmake -S . -B build -G Ninja
 cmake --build build
 ```
+# kiến trúc 
 
 Nếu CMake cache vẫn giữ linker/startup cũ, xóa riêng thư mục `build` rồi cấu
 hình lại.
+
+Đây là kiến trúc dual-core wireless coprocessor nội bộ của STM32WB, không phải NCP/RCP kiểu hai
+  chip nối UART/SPI.
+
+  CPU1: Cortex-M4                         CPU2: Cortex-M0+
+  Firmware ứng dụng                       FUS hoặc Wireless Stack
+  - main, iBeacon, GATT service           - BLE radio/PHY/Link Layer
+  - logic sản phẩm                         - BLE protocol stack
+  - GAP/GATT commands                     - xử lý RF thời gian thực
+            │                                         │
+            └── Shared RAM + IPCC interrupt ──────────┘
+
+  - CPU1 (M4) chạy file BLE_Beacon.hex do CMake build. Nó làm logic ứng dụng: khởi tạo beacon,
+    thiết lập MAC/GAP, dữ liệu advertising, xử lý event BLE.
+
+  - CPU2 (M0+) chạy một trong hai firmware:
+      - FUS: firmware hệ thống của ST để xác thực, cài/xóa/nâng cấp wireless stack.
+      - Wireless stack: firmware BLE thực sự, điều khiển radio 2.4 GHz và xử lý các phần BLE thời
+        gian thực.
+
+  FUS không phải BLE stack. FUS giống “bootloader + package manager bảo mật” dành cho CPU2:
+
+  FUS chạy
+    ├─ kiểm tra chữ ký/mã hóa image của ST
+    ├─ cài hoặc xóa BLE stack vào vùng Flash CPU2
+    ├─ cập nhật chính FUS
+    ├─ cấu hình vùng Flash bảo mật / điểm boot CPU2
+    └─ khởi động wireless stack
+
+  Trong board này, ban đầu FUS là v1.2.0. BLE stack v1.24 yêu cầu FUS v2, nên FUS cũ không hiểu
+  image mới và trả FUS_STATE_IMG_NOT_FOUND. Sau khi nâng FUS v2.2.0, stack cài được tại
+  0x080D0000.
+
+  CPU1 và CPU2 giao tiếp như sau:
+
+  CPU1                         Shared RAM / IPCC                  CPU2
+  SHCI_C2_BLE_Init() ────────► command buffer ─────────────────► BLE stack
+  aci_gap_set_discoverable() ─► HCI/ACI command ───────────────► BLE stack
+                               ◄── event buffer + IPCC IRQ ───── radio event
+  hci_user_evt_proc() ◄─────── event processing ◄────────────── HCI event
+
+  Cụ thể trong project:
+
+  - Shared RAM: mailbox/buffer dùng chung ở SRAM2.
+  - IPCC: phần cứng “Inter-Processor Communication Controller”; nó gửi tín hiệu/interrupt rằng
+    buffer đã có command hoặc event.
+
+  - HSEM: hardware semaphore, dùng đồng bộ và wake-up giữa hai core.
+  - TL (TL_Init, TL_MM_Init): lớp transport của STM32_WPAN, quản lý buffer và packet.
+  - SHCI: System HCI của ST, dùng quản lý trạng thái CPU2/FUS/wireless stack, ví dụ
+    SHCI_C2_BLE_Init() và event SHCI_SUB_EVT_CODE_READY.
+
+  - HCI + ACI: giao diện command/event cho BLE. HCI là mô hình chuẩn Bluetooth; ACI là các lệnh
+    mở rộng của ST như aci_gap_*, aci_hal_*.
+
+  Luồng boot của project hiện tại:
+
+  1. CPU1 boot firmware BLE_Beacon.hex
+  2. CPU2 boot wireless stack đã cài
+  3. CPU2 → IPCC → CPU1: “wireless firmware running”
+  4. CPU1 gửi SHCI_C2_BLE_Init()
+  5. CPU1 gửi HCI/ACI: reset, đặt MAC, cấu hình GAP/GATT
+  6. CPU1 gửi lệnh advertising iBeacon
+  7. CPU2 điều khiển radio phát beacon
+
+  Về thuật ngữ:
+
+  - Không phải RCP: RCP thường là radio coprocessor cho 802.15.4/Thread, host giữ phần network
+    stack bên ngoài.
+
+  - Không phải NCP theo nghĩa thông thường: NCP thường là chip/module riêng giao tiếp với host
+    qua UART/SPI/USB.
+
+  - STM32WB gần nhất với mô hình wireless coprocessor nội bộ: M4 là application host, M0+ là
+    wireless coprocessor, nhưng chúng giao tiếp qua Shared RAM + IPCC thay vì UART/SPI.

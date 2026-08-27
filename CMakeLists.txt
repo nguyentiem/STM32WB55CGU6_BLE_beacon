@@ -2,10 +2,26 @@ cmake_minimum_required(VERSION 3.22)
 
 project(BLE_Beacon LANGUAGES C ASM)
 
+set(STM32_TARGET "stm32wb55rgvx" CACHE STRING
+    "Hardware target: stm32wb55rgvx or stm32wb55cgu6")
+set_property(CACHE STM32_TARGET PROPERTY STRINGS
+  stm32wb55rgvx
+  stm32wb55cgu6
+)
+
+set(_target_file "${CMAKE_CURRENT_SOURCE_DIR}/${STM32_TARGET}/target.cmake")
+if(NOT EXISTS "${_target_file}")
+  message(FATAL_ERROR
+    "Unknown STM32_TARGET='${STM32_TARGET}'. Available targets: "
+    "stm32wb55rgvx, stm32wb55cgu6.")
+endif()
+include("${_target_file}")
+
 # Keep the CubeWB package outside this repository.  The default matches this
 # workspace layout; pass -DSTM32CUBEWB_DIR=<path> for another installation.
 set(STM32CUBEWB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../STM32CubeWB" CACHE PATH
     "Root directory of STM32CubeWB")
+option(ENABLE_RTT_LOG "Enable SEGGER RTT logs readable through J-Link" ON)
 get_filename_component(STM32CUBEWB_DIR "${STM32CUBEWB_DIR}" ABSOLUTE)
 
 set(_cube_sentinel "${STM32CUBEWB_DIR}/Middlewares/ST/STM32_WPAN/ble/core/ble_core.h")
@@ -23,8 +39,15 @@ list(APPEND APP_SOURCES
   STM32_WPAN/Target/hw_ipcc.c
   STM32CubeIDE/Application/User/Core/syscalls.c
   STM32CubeIDE/Application/User/Core/sysmem.c
-  STM32CubeIDE/Application/Startup/startup_stm32wb55rgvx.s
+  ${STM32_TARGET_STARTUP_FILE}
 )
+
+if(ENABLE_RTT_LOG)
+  list(APPEND APP_SOURCES
+    log/log.c
+    log/SEGGER_RTT.c
+  )
+endif()
 
 # CubeWB HAL sources are selected automatically.  Disabled HAL modules compile
 # to empty translation units, so this remains aligned with stm32wbxx_hal_conf.h
@@ -61,7 +84,7 @@ add_executable(${PROJECT_NAME}.elf
   ${APP_SOURCES}
   ${HAL_SOURCES}
   ${WPAN_SOURCES}
-  ${STM32CUBEWB_DIR}/Drivers/BSP/P-NUCLEO-WB55.Nucleo/stm32wbxx_nucleo.c
+  ${STM32_TARGET_BOARD_SOURCES}
   ${STM32CUBEWB_DIR}/Utilities/lpm/tiny_lpm/stm32_lpm.c
   ${STM32CUBEWB_DIR}/Utilities/sequencer/stm32_seq.c
 )
@@ -69,11 +92,15 @@ add_executable(${PROJECT_NAME}.elf
 target_compile_definitions(${PROJECT_NAME}.elf PRIVATE
   STM32WB55xx
   USE_HAL_DRIVER
-  USE_STM32WBXX_NUCLEO
+  ${STM32_TARGET_COMPILE_DEFINITIONS}
 )
+if(ENABLE_RTT_LOG)
+  target_compile_definitions(${PROJECT_NAME}.elf PRIVATE LOG_ENABLE)
+endif()
 
 target_include_directories(${PROJECT_NAME}.elf PRIVATE
   Core/Inc
+  log
   STM32_WPAN/App
   ${STM32CUBEWB_DIR}/Drivers/STM32WBxx_HAL_Driver/Inc
   ${STM32CUBEWB_DIR}/Drivers/STM32WBxx_HAL_Driver/Inc/Legacy
@@ -109,10 +136,9 @@ target_compile_options(${PROJECT_NAME}.elf PRIVATE
   $<$<COMPILE_LANGUAGE:C>:-std=gnu11>
 )
 
-set(LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/STM32CubeIDE/STM32WB55RGVX_FLASH.ld")
 target_link_options(${PROJECT_NAME}.elf PRIVATE
   ${MCU_FLAGS}
-  -T${LINKER_SCRIPT}
+  -T${STM32_TARGET_LINKER_SCRIPT}
   --specs=nano.specs
   --specs=nosys.specs
   -Wl,--gc-sections

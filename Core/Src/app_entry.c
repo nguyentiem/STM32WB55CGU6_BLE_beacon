@@ -23,6 +23,7 @@
 #include "main.h"
 #include "app_entry.h"
 #include "app_ble.h"
+#include "log.h"
 #include "ble.h"
 #include "tl.h"
 #include "stm32_seq.h"
@@ -147,6 +148,7 @@ void MX_APPE_Init(void)
 
 /* USER CODE END APPE_Init_1 */
   appe_Tl_Init();	/* Initialize all transport layers */
+  log_println("Waiting for CPU2 wireless stack");
 
   /**
    * From now, the application is waiting for the ready event (VS_HCI_C2_Ready)
@@ -383,6 +385,7 @@ static void APPE_SysUserEvtRx(void * pPayload)
   switch(p_sys_event->subevtcode)
   {
   case SHCI_SUB_EVT_CODE_READY:
+    log_println("CPU2 ready event received");
     /* Read the firmware version of both the wireless firmware and the FUS */
     SHCI_GetWirelessFwInfo(&WirelessInfo);
     APP_DBG_MSG("Wireless Firmware version %d.%d.%d\n", WirelessInfo.VersionMajor, WirelessInfo.VersionMinor, WirelessInfo.VersionSub);
@@ -394,6 +397,7 @@ static void APPE_SysUserEvtRx(void * pPayload)
     break;
 
   case SHCI_SUB_EVT_ERROR_NOTIF:
+    log_println("CPU2 error notification");
     APP_DBG_MSG(">>== SHCI_SUB_EVT_ERROR_NOTIF \n\r");
     APPE_SysEvtError(pPayload);
     break;
@@ -476,6 +480,7 @@ static void APPE_SysEvtReadyProcessing(void * pPayload)
     * The wireless firmware is running on the CPU2
     */
     APP_DBG_MSG(">>== WIRELESS_FW_RUNNING \n");
+    log_println("CPU2 wireless firmware running");
 
     /* Traces channel initialization */
     APPD_EnableCPU2();
@@ -518,6 +523,7 @@ static void APPE_SysEvtReadyProcessing(void * pPayload)
     * In the scope of this application, there should be no case when we get here
     */
     APP_DBG_MSG(">>== SHCI_SUB_EVT_CODE_READY - FUS_FW_RUNNING \n\r");
+    log_println("CPU2 is running FUS: BLE stack is not active");
 
     /* The packet shall not be released as this is not supported by the FUS */
     ((tSHCI_UserEvtRxParam*)pPayload)->status = SHCI_TL_UserEventFlow_Disable;
@@ -525,6 +531,7 @@ static void APPE_SysEvtReadyProcessing(void * pPayload)
   else
   {
     APP_DBG_MSG(">>== SHCI_SUB_EVT_CODE_READY - UNEXPECTED CASE \n\r");
+    log_println("CPU2 returned an unexpected ready state");
   }
 
   return;

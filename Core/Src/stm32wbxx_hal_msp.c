@@ -231,16 +231,23 @@ void HAL_UART_MspInit(UART_HandleTypeDef* huart)
     __HAL_RCC_USART1_CLK_ENABLE();
 
     __HAL_RCC_GPIOB_CLK_ENABLE();
-    /**USART1 GPIO Configuration
-    PB6     ------> USART1_TX
-    PB7     ------> USART1_RX
-    */
+    /**USART1 GPIO Configuration */
+#if defined(BOARD_STM32WB55CGU6)
+    /* Custom CGU6 target: PA9=USART1_TX and PA10=USART1_RX. */
+    GPIO_InitStruct.Pin = GPIO_PIN_9|GPIO_PIN_10;
+#else
+    /* P-NUCLEO-WB55 target: PB6=USART1_TX and PB7=USART1_RX. */
     GPIO_InitStruct.Pin = GPIO_PIN_6|GPIO_PIN_7;
+#endif
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_PULLUP;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     GPIO_InitStruct.Alternate = GPIO_AF7_USART1;
+#if defined(BOARD_STM32WB55CGU6)
+    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+#else
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+#endif
 
     /* USART1 DMA Init */
     /* USART1_TX Init */
@@ -309,11 +316,12 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* huart)
     /* Peripheral clock disable */
     __HAL_RCC_USART1_CLK_DISABLE();
 
-    /**USART1 GPIO Configuration
-    PB6     ------> USART1_TX
-    PB7     ------> USART1_RX
-    */
+    /**USART1 GPIO Configuration */
+#if defined(BOARD_STM32WB55CGU6)
+    HAL_GPIO_DeInit(GPIOA, GPIO_PIN_9|GPIO_PIN_10);
+#else
     HAL_GPIO_DeInit(GPIOB, GPIO_PIN_6|GPIO_PIN_7);
+#endif
 
     /* USART1 DMA DeInit */
     HAL_DMA_DeInit(huart->hdmatx);
@@ -345,7 +353,11 @@ void HAL_RTC_MspInit(RTC_HandleTypeDef* hrtc)
   /** Initializes the peripherals clock
   */
     PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_RTC;
+#if defined(BOARD_STM32WB55CGU6)
+    PeriphClkInitStruct.RTCClockSelection = RCC_RTCCLKSOURCE_LSI;
+#else
     PeriphClkInitStruct.RTCClockSelection = RCC_RTCCLKSOURCE_LSE;
+#endif
     if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInitStruct) != HAL_OK)
     {
       Error_Handler();
